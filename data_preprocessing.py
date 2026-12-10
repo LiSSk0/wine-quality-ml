@@ -60,7 +60,7 @@ def preprocessing(df: pd.DataFrame):
     reports = []
     os.makedirs('results', exist_ok=True)
 
-    print('\nBASELINE: default parameters')
+    print('\nModels with default parameters')
 
     # Logistic Regression
     model = Pipeline(steps=[
@@ -143,7 +143,7 @@ def preprocessing(df: pd.DataFrame):
     predictions = model.predict(X_test)
     record_result('Dummy', 'baseline', y_test, predictions, results, reports)
 
-    print('\nBASELINE: initial lab configurations')
+    print('\nModels with initial lab configurations')
     scaler = StandardScaler()
     X_train_scaled = scaler.fit_transform(X_train)
     X_test_scaled = scaler.transform(X_test)
@@ -166,7 +166,7 @@ def preprocessing(df: pd.DataFrame):
                   parameters={'map_size': (5, 5), 'gamma': 0.1, 'C': 1})
 
     # tune on train first. evaluate on test only after the best parameters are chosen
-    print('\nTUNING: five-fold CV on train, selection by macro-F1')
+    print('\nTuning: five-fold CV on train, selection by macro-F1')
 
     # Logistic Regression
     model, params, score = tune_classifier(
