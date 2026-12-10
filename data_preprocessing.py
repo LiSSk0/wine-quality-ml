@@ -58,7 +58,6 @@ def preprocessing(df: pd.DataFrame):
     )
     results = []
     reports = []
-    cv_results = []
     os.makedirs('results', exist_ok=True)
 
     print('\nBASELINE: default parameters')
@@ -170,98 +169,88 @@ def preprocessing(df: pd.DataFrame):
     print('\nTUNING: five-fold CV on train, selection by macro-F1')
 
     # Logistic Regression
-    model, table, params, score = tune_classifier(
+    model, params, score = tune_classifier(
         'Logistic Regression', LogisticRegression(random_state=42),
         {'C': [0.1, 1, 10], 'class_weight': [None, 'balanced']},
         X_train, y_train,
     )
-    cv_results.append(table)
     predictions = model.predict(X_test)
     record_result('Logistic Regression', 'tuned', y_test, predictions, results, reports, params, score)
 
     # Perceptron
-    model, table, params, score = tune_classifier(
+    model, params, score = tune_classifier(
         'Perceptron', Perceptron(random_state=42),
         {'eta0': [0.01, 0.1, 1], 'penalty': [None, 'l2']},
         X_train, y_train,
     )
-    cv_results.append(table)
     predictions = model.predict(X_test)
     record_result('Perceptron', 'tuned', y_test, predictions, results, reports, params, score)
 
     # MLP
-    model, table, params, score = tune_classifier(
+    model, params, score = tune_classifier(
         'MLP', MLPClassifier(random_state=42),
         {'hidden_layer_sizes': [(30,), (50,), (100,)], 'alpha': [0.0001, 0.01], 'max_iter': [1000]},
         X_train, y_train,
     )
-    cv_results.append(table)
     predictions = model.predict(X_test)
     record_result('MLP', 'tuned', y_test, predictions, results, reports, params, score)
 
     # Linear SGD
-    model, table, params, score = tune_classifier(
+    model, params, score = tune_classifier(
         'Linear SGD', SGDClassifier(random_state=42),
         {'loss': ['hinge', 'log_loss'], 'alpha': [0.0001, 0.001, 0.01]},
         X_train, y_train,
     )
-    cv_results.append(table)
     predictions = model.predict(X_test)
     record_result('Linear SGD', 'tuned', y_test, predictions, results, reports, params, score)
 
     # Linear SVM
-    model, table, params, score = tune_classifier(
+    model, params, score = tune_classifier(
         'Linear SVM', svm.SVC(kernel='linear', random_state=42),
         {'C': [0.1, 1, 10], 'class_weight': [None, 'balanced']},
         X_train, y_train,
     )
-    cv_results.append(table)
     predictions = model.predict(X_test)
     record_result('Linear SVM', 'tuned', y_test, predictions, results, reports, params, score)
 
     # RBF SVM
-    model, table, params, score = tune_classifier(
+    model, params, score = tune_classifier(
         'RBF SVM', svm.SVC(random_state=42),
         {'C': [0.1, 1, 10], 'gamma': ['scale', 0.01, 0.1], 'class_weight': [None, 'balanced']},
         X_train, y_train,
     )
-    cv_results.append(table)
     predictions = model.predict(X_test)
     record_result('RBF SVM', 'tuned', y_test, predictions, results, reports, params, score)
 
     # KNN
-    model, table, params, score = tune_classifier(
+    model, params, score = tune_classifier(
         'KNN', KNeighborsClassifier(),
         {'n_neighbors': [3, 5, 10, 15], 'weights': ['uniform', 'distance']},
         X_train, y_train,
     )
-    cv_results.append(table)
     predictions = model.predict(X_test)
     record_result('KNN', 'tuned', y_test, predictions, results, reports, params, score)
 
     # Decision Tree
-    model, table, params, score = tune_classifier(
+    model, params, score = tune_classifier(
         'Decision Tree', tree.DecisionTreeClassifier(random_state=42),
         {'criterion': ['gini', 'entropy'], 'max_depth': [None, 4, 8], 'min_samples_leaf': [1, 5]},
         X_train, y_train, scale=False,
     )
-    cv_results.append(table)
     predictions = model.predict(X_test)
     record_result('Decision Tree', 'tuned', y_test, predictions, results, reports, params, score)
 
     # Random Forest
-    model, table, params, score = tune_classifier(
+    model, params, score = tune_classifier(
         'Random Forest', RandomForestClassifier(random_state=42),
         {'n_estimators': [100, 200], 'max_depth': [None, 6], 'min_samples_leaf': [1, 3]},
         X_train, y_train, scale=False,
     )
-    cv_results.append(table)
     predictions = model.predict(X_test)
     record_result('Random Forest', 'tuned', y_test, predictions, results, reports, params, score)
 
     # RBF network
-    params, table, score = tune_rbf_network(X_train, y_train)
-    cv_results.append(table)
+    params, score = tune_rbf_network(X_train, y_train)
     _, predictions = train_rbf_network(
         X_train_scaled, X_test_scaled, y_train,
         n_centers=params['n_centers'], gamma=params['gamma'], C=params['C'],
@@ -269,8 +258,7 @@ def preprocessing(df: pd.DataFrame):
     record_result('RBF network', 'tuned', y_test, predictions, results, reports, params, score)
 
     # SOM + RBF
-    params, table, score = tune_som_rbf(X_train, y_train)
-    cv_results.append(table)
+    params, score = tune_som_rbf(X_train, y_train)
     _, _, predictions = train_som_rbf(
         X_train_scaled, X_test_scaled, y_train,
         map_size=params['map_size'], gamma=params['gamma'], C=params['C'],
@@ -278,8 +266,7 @@ def preprocessing(df: pd.DataFrame):
     record_result('SOM + RBF', 'tuned', y_test, predictions, results, reports, params, score)
 
     # FFNN
-    params, table, score = tune_ffnn(X_train, y_train)
-    cv_results.append(table)
+    params, score = tune_ffnn(X_train, y_train)
     tf_model = create_ffnn(
         [X_train_scaled.shape[1]], len(np.unique(y_train)),
         learning_rate=params['learning_rate'],
@@ -290,9 +277,7 @@ def preprocessing(df: pd.DataFrame):
 
     # Save the results needed for the report.
     results_df = pd.DataFrame(results)
-    results_df.to_csv('results/model_results.csv', index=False)
     pd.DataFrame(reports).to_csv('results/classification_reports.csv', index=False)
-    pd.concat(cv_results, ignore_index=True).to_csv('results/cv_results.csv', index=False)
 
     baseline = results_df[results_df['version'] == 'baseline'][
         ['model', 'accuracy', 'macro_f1']

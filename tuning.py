@@ -1,5 +1,4 @@
 import numpy as np
-import pandas as pd
 import tensorflow as tf
 from sklearn.base import clone
 from sklearn.metrics import f1_score
@@ -15,7 +14,6 @@ def tune_classifier(name, classifier, parameters, X_train, y_train, scale=True):
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
     best_score = -1
     best_params = None
-    results = []
 
     for params in ParameterGrid(parameters):
         scores = []
@@ -40,10 +38,6 @@ def tune_classifier(name, classifier, parameters, X_train, y_train, scale=True):
 
         score = np.mean(scores)
         std = np.std(scores)
-        results.append({
-            'model': name, 'parameters': str(params),
-            'mean_macro_f1': score, 'std_macro_f1': std,
-        })
         print(f'{name}: {params}, CV macro-F1={score:.4f}, std={std:.4f}')
         if score > best_score:
             best_score = score
@@ -58,7 +52,7 @@ def tune_classifier(name, classifier, parameters, X_train, y_train, scale=True):
         ])
     best_model.fit(X_train, y_train)
     print(f'BEST {name}: {best_params}, CV macro-F1={best_score:.4f}')
-    return best_model, pd.DataFrame(results), best_params, best_score
+    return best_model, best_params, best_score
 
 
 def tune_ffnn(X_train, y_train):
@@ -66,7 +60,6 @@ def tune_ffnn(X_train, y_train):
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
     best_score = -1
     best_params = None
-    results = []
 
     for params in ParameterGrid(parameters):
         scores = []
@@ -93,17 +86,13 @@ def tune_ffnn(X_train, y_train):
 
         score = np.mean(scores)
         std = np.std(scores)
-        results.append({
-            'model': 'FFNN', 'parameters': str(params),
-            'mean_macro_f1': score, 'std_macro_f1': std,
-        })
         print(f'FFNN: {params}, CV macro-F1={score:.4f}, std={std:.4f}')
         if score > best_score:
             best_score = score
             best_params = params
 
     print(f'BEST FFNN: {best_params}, CV macro-F1={best_score:.4f}')
-    return best_params, pd.DataFrame(results), best_score
+    return best_params, best_score
 
 
 def tune_rbf_network(X_train, y_train):
@@ -111,7 +100,6 @@ def tune_rbf_network(X_train, y_train):
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
     best_score = -1
     best_params = None
-    results = []
 
     for params in ParameterGrid(parameters):
         scores = []
@@ -135,17 +123,13 @@ def tune_rbf_network(X_train, y_train):
 
         score = np.mean(scores)
         std = np.std(scores)
-        results.append({
-            'model': 'RBF network', 'parameters': str(params),
-            'mean_macro_f1': score, 'std_macro_f1': std,
-        })
         print(f'RBF network: {params}, CV macro-F1={score:.4f}, std={std:.4f}')
         if score > best_score:
             best_score = score
             best_params = params
 
     print(f'BEST RBF network: {best_params}, CV macro-F1={best_score:.4f}')
-    return best_params, pd.DataFrame(results), best_score
+    return best_params, best_score
 
 
 def tune_som_rbf(X_train, y_train):
@@ -153,7 +137,6 @@ def tune_som_rbf(X_train, y_train):
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
     best_score = -1
     best_params = None
-    results = []
 
     for params in ParameterGrid(parameters):
         scores = []
@@ -177,14 +160,10 @@ def tune_som_rbf(X_train, y_train):
 
         score = np.mean(scores)
         std = np.std(scores)
-        results.append({
-            'model': 'SOM + RBF', 'parameters': str(params),
-            'mean_macro_f1': score, 'std_macro_f1': std,
-        })
         print(f'SOM + RBF: {params}, CV macro-F1={score:.4f}, std={std:.4f}')
         if score > best_score:
             best_score = score
             best_params = params
 
     print(f'BEST SOM + RBF: {best_params}, CV macro-F1={best_score:.4f}')
-    return best_params, pd.DataFrame(results), best_score
+    return best_params, best_score
