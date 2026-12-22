@@ -1,4 +1,3 @@
-import os
 import numpy as np
 import pandas as pd
 from sklearn import svm, tree
@@ -278,20 +277,10 @@ def preprocessing(df: pd.DataFrame):
     predictions = tf_model.predict(X_test_scaled, verbose=0).argmax(axis=1)
     record_result('FFNN', 'tuned', y_test, predictions, results, reports, params, score)
 
-    # Save the results needed for the report.
+    # saving results
     results_df = pd.DataFrame(results)
     pd.DataFrame(reports).to_csv('results/classification_reports.csv', index=False)
-
-    baseline = results_df[results_df['version'] == 'baseline'][
-        ['model', 'accuracy', 'macro_f1']
-    ].rename(columns={'accuracy': 'baseline_accuracy', 'macro_f1': 'baseline_macro_f1'})
-    tuned = results_df[results_df['version'] == 'tuned'][
-        ['model', 'accuracy', 'macro_f1', 'parameters', 'cv_macro_f1']
-    ].rename(columns={'accuracy': 'tuned_accuracy', 'macro_f1': 'tuned_macro_f1'})
+    baseline = results_df[results_df['version'] == 'baseline'][['model', 'accuracy', 'macro_f1']].rename(columns={'accuracy': 'baseline_accuracy', 'macro_f1': 'baseline_macro_f1'})
+    tuned = results_df[results_df['version'] == 'tuned'][['model', 'accuracy', 'macro_f1', 'parameters', 'cv_macro_f1']].rename(columns={'accuracy': 'tuned_accuracy', 'macro_f1': 'tuned_macro_f1'})
     comparison = baseline.merge(tuned, on='model', how='left')
     comparison.to_csv('results/comparison.csv', index=False)
-    print('\nCOMPARISON ON THE SAME TEST SET')
-    print(comparison[[
-        'model', 'baseline_accuracy', 'tuned_accuracy',
-        'baseline_macro_f1', 'tuned_macro_f1',
-    ]].round(4).to_string(index=False, na_rep='-'))
