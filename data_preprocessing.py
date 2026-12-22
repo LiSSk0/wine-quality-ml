@@ -5,7 +5,7 @@ from sklearn import svm, tree
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression, Perceptron, SGDClassifier
-from sklearn.metrics import accuracy_score, classification_report, f1_score
+from sklearn.metrics import classification_report
 from sklearn.model_selection import train_test_split
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.neural_network import MLPClassifier
@@ -21,23 +21,21 @@ SHOW_PLOTS = False
 
 
 def record_result(name, version, y_test, predictions, results, reports, parameters=None, cv_score=None):
-    # print and remember test metrics and class reports
-    accuracy = accuracy_score(y_test, predictions)
-    macro_f1 = f1_score(y_test, predictions, average='macro', zero_division=0)
-    print(f'\n{name} ({version})')
-    print(f'Accuracy: {accuracy:.4f}')
-    print(f'Macro-F1: {macro_f1:.4f}')
-    print(classification_report(
-        y_test, predictions, labels=[0, 1, 2],
-        target_names=['low', 'medium', 'high'], digits=4, zero_division=0,
-    ))
+    # makes report
     report = classification_report(
         y_test, predictions, labels=[0, 1, 2],
         target_names=['low', 'medium', 'high'], output_dict=True, zero_division=0,
     )
+    accuracy = report.pop('accuracy')
+    report.pop('weighted avg')
+    macro_f1 = report['macro avg']['f1-score']
+
+    print(f'\n{name} ({version})')
+    print(f'Accuracy: {accuracy:.4f}')
+    print(f'Macro-F1: {macro_f1:.4f}')
+    print(pd.DataFrame(report).T.round(4).to_string())
+
     for label, values in report.items():
-        if label == 'accuracy':
-            values = {'accuracy': values, 'support': len(y_test)}
         reports.append({'model': name, 'version': version, 'class': label, **values})
     results.append({
         'model': name, 'version': version, 'accuracy': accuracy,
@@ -55,12 +53,14 @@ def preprocessing(df: pd.DataFrame):
     y = df['quality'].map({'low': 0, 'medium': 1, 'high': 2})
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.33, random_state=42, stratify=y,
+        # random_state means that the same rows will be assigned to the training and test sets each time we run the code
+        # stratify means that if there are 20% of samples are high, then Train and Test will have around 20% of high too
     )
     results = []
     reports = []
-    os.makedirs('results', exist_ok=True)
 
-    print('\nModels with default parameters')
+    print()
+    print('Models with default parameters')
 
     # Logistic Regression
     model = Pipeline(steps=[
@@ -68,7 +68,7 @@ def preprocessing(df: pd.DataFrame):
         ('classifier', LogisticRegression(random_state=42)),
     ])
     model.fit(X_train, y_train)
-    predictions = model.predict(X_test)
+    predictions = model.predict(X_test)  # predicted class for each row of X_test - [0, 1, 0, 2,...]
     record_result('Logistic Regression', 'baseline', y_test, predictions, results, reports)
 
     # Perceptron
@@ -119,7 +119,7 @@ def preprocessing(df: pd.DataFrame):
     # KNN
     model = Pipeline(steps=[
         ('scaler', StandardScaler()),
-        ('classifier', KNeighborsClassifier()),
+        ('classifier', KNeighborsClassifier()),  # no random seed because with same data it has same result
     ])
     model.fit(X_train, y_train)
     predictions = model.predict(X_test)
@@ -137,13 +137,15 @@ def preprocessing(df: pd.DataFrame):
     predictions = model.predict(X_test)
     record_result('Random Forest', 'baseline', y_test, predictions, results, reports)
 
-    # Dummy: comparison with always predicting the most frequent class
+    # Dummy
+    # just shows the accuracy of always predicting the most frequent class (for us its low)
     model = DummyClassifier(strategy='most_frequent', random_state=42)
     model.fit(X_train, y_train)
     predictions = model.predict(X_test)
     record_result('Dummy', 'baseline', y_test, predictions, results, reports)
 
-    print('\nModels with initial lab configurations')
+    print()
+    print('Models with configurations from labs')
     scaler = StandardScaler()
     X_train_scaled = scaler.fit_transform(X_train)
     X_test_scaled = scaler.transform(X_test)
@@ -166,7 +168,8 @@ def preprocessing(df: pd.DataFrame):
                   parameters={'map_size': (5, 5), 'gamma': 0.1, 'C': 1})
 
     # tune on train first. evaluate on test only after the best parameters are chosen
-    print('\nTuning: five-fold CV on train, selection by macro-F1')
+    print()
+    print('Tuning: five-fold CV on train, selection by macro-F1')
 
     # Logistic Regression
     model, params, score = tune_classifier(
