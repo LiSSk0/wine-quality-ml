@@ -1,169 +1,169 @@
-import numpy as np
-import tensorflow as tf
-from sklearn.base import clone
-from sklearn.metrics import f1_score
-from sklearn.model_selection import ParameterGrid, StratifiedKFold
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
+import numpy as np  # Use NumPy for arrays, unique class labels, averages, and standard deviations.
+import tensorflow as tf  # Import TensorFlow for building and training the FFNN.
+from sklearn.base import clone  # Import clone to make a fresh untrained classifier for each CV fold.
+from sklearn.metrics import f1_score  # Import F1 scoring; macro averaging gives equal weight to all classes.
+from sklearn.model_selection import ParameterGrid, StratifiedKFold  # Import all-combination parameter search and folds with similar class proportions.
+from sklearn.pipeline import Pipeline  # Import a pipeline to keep preprocessing and classification together.
+from sklearn.preprocessing import StandardScaler  # Import the scaler that uses training means and standard deviations.
 
-from models import create_ffnn, train_rbf_network, train_som_rbf
+from models import create_ffnn, train_rbf_network, train_som_rbf  # Import the custom neural-network training functions from models.py.
 
 
-def tune_classifier(name, classifier, parameters, X_train, y_train, scale=True):
+def tune_classifier(name, classifier, parameters, X_train, y_train, scale=True):  # Try settings for a library classifier using five-fold CV; optionally scale inputs inside each fold.
     # the same five folds are used for every combination and every classifier
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    best_score = -1
-    best_params = None
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)  # Make five repeatable folds with similar class proportions; each fold is validation once.
+    best_score = -1  # Start below every possible F1-score so the first tested combination can become best.
+    best_params = None  # No winning settings have been selected yet.
 
-    for params in ParameterGrid(parameters):
-        scores = []
-        for train_index, validation_index in cv.split(X_train, y_train):
-            X_train_fold = X_train.iloc[train_index]
-            X_validation = X_train.iloc[validation_index]
-            y_train_fold = y_train.iloc[train_index]
-            y_validation = y_train.iloc[validation_index]
+    for params in ParameterGrid(parameters):  # Try every combination of the parameter values listed in the grid.
+        scores = []  # Start an empty list for the five validation macro-F1 scores of this combination.
+        for train_index, validation_index in cv.split(X_train, y_train):  # Get row positions for four training folds and one validation fold within the training set.
+            X_train_fold = X_train.iloc[train_index]  # Take the input rows used for training in this fold.
+            X_validation = X_train.iloc[validation_index]  # Take the input rows held out for validation in this fold.
+            y_train_fold = y_train.iloc[train_index]  # Take the true classes matching the training rows of this fold.
+            y_validation = y_train.iloc[validation_index]  # Take the true classes matching the validation rows of this fold.
 
             # a fresh model for each fold. scaling is fitted on that fold only
-            model = clone(classifier).set_params(**params)
-            if scale:
-                model = Pipeline(steps=[
-                    ('scaler', StandardScaler()),
-                    ('classifier', model),
-                ])
-            model.fit(X_train_fold, y_train_fold)
-            predictions = model.predict(X_validation)
-            scores.append(f1_score(
-                y_validation, predictions, average='macro', zero_division=0,
-            ))
+            model = clone(classifier).set_params(**params)  # Create a fresh, untrained copy and apply this combination; **params passes named settings.
+            if scale:  # Add scaling when this classifier needs it.
+                model = Pipeline(steps=[  # Combine scaling and the classifier so training and prediction use the same steps.
+                    ('scaler', StandardScaler()),  # Scale each input using its training mean and standard deviation.
+                    ('classifier', model),  # Place the current classifier after the scaler in the pipeline.
+                ])  # Finish the list of pipeline steps and create the pipeline.
+            model.fit(X_train_fold, y_train_fold)  # Fit on these four folds only; a pipeline also fits its scaler on these rows only.
+            predictions = model.predict(X_validation)  # Predict classes for the held-out validation fold.
+            scores.append(f1_score(  # Calculate and store macro-F1 for this validation fold.
+                y_validation, predictions, average='macro', zero_division=0,  # Compare validation labels and predictions; average class F1-scores equally and use 0 if undefined.
+            ))  # Finish the metric calculation and add its result to the score list.
 
-        score = np.mean(scores)
-        std = np.std(scores)
-        print(f'{name}: {params}, CV macro-F1={score:.4f}, std={std:.4f}')
-        if score > best_score:
-            best_score = score
-            best_params = params
+        score = np.mean(scores)  # Average the five fold scores to judge this parameter combination.
+        std = np.std(scores)  # Measure how much the scores differ between folds; smaller means more consistent.
+        print(f'{name}: {params}, CV macro-F1={score:.4f}, std={std:.4f}')  # Show the settings, mean CV score, and variation between folds.
+        if score > best_score:  # Keep this combination if its mean validation macro-F1 is higher than the best so far.
+            best_score = score  # Remember the new best mean validation score.
+            best_params = params  # Remember the parameter combination that produced this score.
 
     # train the best configuration on all training data
-    best_model = clone(classifier).set_params(**best_params)
-    if scale:
-        best_model = Pipeline(steps=[
-            ('scaler', StandardScaler()),
-            ('classifier', best_model),
-        ])
-    best_model.fit(X_train, y_train)
-    print(f'BEST {name}: {best_params}, CV macro-F1={best_score:.4f}')
-    return best_model, best_params, best_score
+    best_model = clone(classifier).set_params(**best_params)  # Create a fresh classifier with the selected settings for the final training fit.
+    if scale:  # Add scaling when this classifier needs it.
+        best_model = Pipeline(steps=[  # Combine a fresh scaler with the winning classifier for final training and test predictions.
+            ('scaler', StandardScaler()),  # Scale each input using its training mean and standard deviation.
+            ('classifier', best_model),  # Put the winning classifier after the scaler.
+        ])  # Finish the list of pipeline steps and create the pipeline.
+    best_model.fit(X_train, y_train)  # Fit the winning configuration on all training rows; keep the test set unused here.
+    print(f'BEST {name}: {best_params}, CV macro-F1={best_score:.4f}')  # Print the winning settings and their mean validation score.
+    return best_model, best_params, best_score  # Return the model fitted on all train, its settings, and the CV score.
 
 
-def tune_ffnn(X_train, y_train):
-    parameters = {'learning_rate': [0.001, 0.005], 'epochs': [100, 200]}
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    best_score = -1
-    best_params = None
+def tune_ffnn(X_train, y_train):  # Select the FFNN learning rate and epoch count using training-data cross-validation.
+    parameters = {'learning_rate': [0.001, 0.005], 'epochs': [100, 200]}  # Try two learning rates and two numbers of full passes through the training data.
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)  # Make five repeatable folds with similar class proportions; each fold is validation once.
+    best_score = -1  # Start below every possible F1-score so the first tested combination can become best.
+    best_params = None  # No winning settings have been selected yet.
 
-    for params in ParameterGrid(parameters):
-        scores = []
-        for train_index, validation_index in cv.split(X_train, y_train):
-            X_train_fold = X_train.iloc[train_index]
-            X_validation = X_train.iloc[validation_index]
-            y_train_fold = y_train.iloc[train_index]
-            y_validation = y_train.iloc[validation_index]
+    for params in ParameterGrid(parameters):  # Try every combination of the parameter values listed in the grid.
+        scores = []  # Start an empty list for the five validation macro-F1 scores of this combination.
+        for train_index, validation_index in cv.split(X_train, y_train):  # Get row positions for four training folds and one validation fold within the training set.
+            X_train_fold = X_train.iloc[train_index]  # Take the input rows used for training in this fold.
+            X_validation = X_train.iloc[validation_index]  # Take the input rows held out for validation in this fold.
+            y_train_fold = y_train.iloc[train_index]  # Take the true classes matching the training rows of this fold.
+            y_validation = y_train.iloc[validation_index]  # Take the true classes matching the validation rows of this fold.
 
-            scaler = StandardScaler()
-            X_train_scaled = scaler.fit_transform(X_train_fold)
-            X_validation_scaled = scaler.transform(X_validation)
-            tf.keras.backend.clear_session()
-            model = create_ffnn(
-                [X_train_scaled.shape[1]], len(np.unique(y_train_fold)),
-                learning_rate=params['learning_rate'],
-            )
-            model.fit(X_train_scaled, y_train_fold, epochs=params['epochs'], verbose=0)
-            predictions = model.predict(X_validation_scaled, verbose=0).argmax(axis=1)
+            scaler = StandardScaler()  # Create a scaler that will learn a mean and standard deviation for each input.
+            X_train_scaled = scaler.fit_transform(X_train_fold)  # Learn scaling from the four training folds and scale those rows.
+            X_validation_scaled = scaler.transform(X_validation)  # Scale validation rows using only the values learned from the training folds.
+            tf.keras.backend.clear_session()  # Clear the previous Keras model state before building another network.
+            model = create_ffnn(  # Build a fresh FFNN for this parameter combination and fold.
+                [X_train_scaled.shape[1]], len(np.unique(y_train_fold)),  # Set the input feature count and the number of classes in the fold training labels.
+                learning_rate=params['learning_rate'],  # Use the learning rate selected by cross-validation.
+            )  # Finish this function call.
+            model.fit(X_train_scaled, y_train_fold, epochs=params['epochs'], verbose=0)  # Train on these four folds for the tested epoch count; hide training progress.
+            predictions = model.predict(X_validation_scaled, verbose=0).argmax(axis=1)  # Choose the most probable class for each validation row.
 
-            scores.append(f1_score(
-                y_validation, predictions, average='macro', zero_division=0,
-            ))
+            scores.append(f1_score(  # Calculate and store macro-F1 for this validation fold.
+                y_validation, predictions, average='macro', zero_division=0,  # Compare validation labels and predictions; average class F1-scores equally and use 0 if undefined.
+            ))  # Finish the metric calculation and add its result to the score list.
 
-        score = np.mean(scores)
-        std = np.std(scores)
-        print(f'FFNN: {params}, CV macro-F1={score:.4f}, std={std:.4f}')
-        if score > best_score:
-            best_score = score
-            best_params = params
+        score = np.mean(scores)  # Average the five fold scores to judge this parameter combination.
+        std = np.std(scores)  # Measure how much the scores differ between folds; smaller means more consistent.
+        print(f'FFNN: {params}, CV macro-F1={score:.4f}, std={std:.4f}')  # Print the tested FFNN settings, mean validation score, and fold-to-fold variation.
+        if score > best_score:  # Keep this combination if its mean validation macro-F1 is higher than the best so far.
+            best_score = score  # Remember the new best mean validation score.
+            best_params = params  # Remember the parameter combination that produced this score.
 
-    print(f'BEST FFNN: {best_params}, CV macro-F1={best_score:.4f}')
-    return best_params, best_score
-
-
-def tune_rbf_network(X_train, y_train):
-    parameters = {'n_centers': [3, 10, 25], 'gamma': [0.1, 0.2], 'C': [1, 10]}
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    best_score = -1
-    best_params = None
-
-    for params in ParameterGrid(parameters):
-        scores = []
-        for train_index, validation_index in cv.split(X_train, y_train):
-            X_train_fold = X_train.iloc[train_index]
-            X_validation = X_train.iloc[validation_index]
-            y_train_fold = y_train.iloc[train_index]
-            y_validation = y_train.iloc[validation_index]
-
-            scaler = StandardScaler()
-            X_train_scaled = scaler.fit_transform(X_train_fold)
-            X_validation_scaled = scaler.transform(X_validation)
-            _, predictions = train_rbf_network(
-                X_train_scaled, X_validation_scaled, y_train_fold,
-                n_centers=params['n_centers'], gamma=params['gamma'], C=params['C'],
-            )
-
-            scores.append(f1_score(
-                y_validation, predictions, average='macro', zero_division=0,
-            ))
-
-        score = np.mean(scores)
-        std = np.std(scores)
-        print(f'RBF network: {params}, CV macro-F1={score:.4f}, std={std:.4f}')
-        if score > best_score:
-            best_score = score
-            best_params = params
-
-    print(f'BEST RBF network: {best_params}, CV macro-F1={best_score:.4f}')
-    return best_params, best_score
+    print(f'BEST FFNN: {best_params}, CV macro-F1={best_score:.4f}')  # Print the FFNN settings with the highest mean validation macro-F1.
+    return best_params, best_score  # Return the chosen settings and CV score; final training happens in preprocessing.
 
 
-def tune_som_rbf(X_train, y_train):
-    parameters = {'map_size': [(3, 3), (5, 5)], 'gamma': [0.1, 0.2], 'C': [1, 10]}
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    best_score = -1
-    best_params = None
+def tune_rbf_network(X_train, y_train):  # Choose RBF centre count, gamma, and SVM C using five-fold CV on training data.
+    parameters = {'n_centers': [3, 10, 25], 'gamma': [0.1, 0.2], 'C': [1, 10]}  # Try three centre counts, two RBF influence settings, and two SVM error penalties.
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)  # Make five repeatable folds with similar class proportions; each fold is validation once.
+    best_score = -1  # Start below every possible F1-score so the first tested combination can become best.
+    best_params = None  # No winning settings have been selected yet.
 
-    for params in ParameterGrid(parameters):
-        scores = []
-        for train_index, validation_index in cv.split(X_train, y_train):
-            X_train_fold = X_train.iloc[train_index]
-            X_validation = X_train.iloc[validation_index]
-            y_train_fold = y_train.iloc[train_index]
-            y_validation = y_train.iloc[validation_index]
+    for params in ParameterGrid(parameters):  # Try every combination of the parameter values listed in the grid.
+        scores = []  # Start an empty list for the five validation macro-F1 scores of this combination.
+        for train_index, validation_index in cv.split(X_train, y_train):  # Get row positions for four training folds and one validation fold within the training set.
+            X_train_fold = X_train.iloc[train_index]  # Take the input rows used for training in this fold.
+            X_validation = X_train.iloc[validation_index]  # Take the input rows held out for validation in this fold.
+            y_train_fold = y_train.iloc[train_index]  # Take the true classes matching the training rows of this fold.
+            y_validation = y_train.iloc[validation_index]  # Take the true classes matching the validation rows of this fold.
 
-            scaler = StandardScaler()
-            X_train_scaled = scaler.fit_transform(X_train_fold)
-            X_validation_scaled = scaler.transform(X_validation)
-            _, _, predictions = train_som_rbf(
-                X_train_scaled, X_validation_scaled, y_train_fold,
-                map_size=params['map_size'], gamma=params['gamma'], C=params['C'],
-            )
+            scaler = StandardScaler()  # Create a scaler that will learn a mean and standard deviation for each input.
+            X_train_scaled = scaler.fit_transform(X_train_fold)  # Learn scaling from the four training folds and scale those rows.
+            X_validation_scaled = scaler.transform(X_validation)  # Scale validation rows using only the values learned from the training folds.
+            _, predictions = train_rbf_network(  # Train a fresh model on these training folds and get predictions for the validation fold.
+                X_train_scaled, X_validation_scaled, y_train_fold,  # Train on scaled fold-training inputs and predict scaled validation inputs.
+                n_centers=params['n_centers'], gamma=params['gamma'], C=params['C'],  # Use the selected centre count, RBF gamma, and SVM C.
+            )  # Finish this function call.
 
-            scores.append(f1_score(
-                y_validation, predictions, average='macro', zero_division=0,
-            ))
+            scores.append(f1_score(  # Calculate and store macro-F1 for this validation fold.
+                y_validation, predictions, average='macro', zero_division=0,  # Compare validation labels and predictions; average class F1-scores equally and use 0 if undefined.
+            ))  # Finish the metric calculation and add its result to the score list.
 
-        score = np.mean(scores)
-        std = np.std(scores)
-        print(f'SOM + RBF: {params}, CV macro-F1={score:.4f}, std={std:.4f}')
-        if score > best_score:
-            best_score = score
-            best_params = params
+        score = np.mean(scores)  # Average the five fold scores to judge this parameter combination.
+        std = np.std(scores)  # Measure how much the scores differ between folds; smaller means more consistent.
+        print(f'RBF network: {params}, CV macro-F1={score:.4f}, std={std:.4f}')  # Print the tested RBF settings, mean CV score, and variation between folds.
+        if score > best_score:  # Keep this combination if its mean validation macro-F1 is higher than the best so far.
+            best_score = score  # Remember the new best mean validation score.
+            best_params = params  # Remember the parameter combination that produced this score.
 
-    print(f'BEST SOM + RBF: {best_params}, CV macro-F1={best_score:.4f}')
-    return best_params, best_score
+    print(f'BEST RBF network: {best_params}, CV macro-F1={best_score:.4f}')  # Print the RBF settings with the highest mean validation macro-F1.
+    return best_params, best_score  # Return the chosen settings and CV score; final training happens in preprocessing.
+
+
+def tune_som_rbf(X_train, y_train):  # Choose SOM grid size, RBF gamma, and SVM C using training-data CV.
+    parameters = {'map_size': [(3, 3), (5, 5)], 'gamma': [0.1, 0.2], 'C': [1, 10]}  # Try SOM grids of 9 or 25 centres, two gamma values, and two SVM error penalties.
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)  # Make five repeatable folds with similar class proportions; each fold is validation once.
+    best_score = -1  # Start below every possible F1-score so the first tested combination can become best.
+    best_params = None  # No winning settings have been selected yet.
+
+    for params in ParameterGrid(parameters):  # Try every combination of the parameter values listed in the grid.
+        scores = []  # Start an empty list for the five validation macro-F1 scores of this combination.
+        for train_index, validation_index in cv.split(X_train, y_train):  # Get row positions for four training folds and one validation fold within the training set.
+            X_train_fold = X_train.iloc[train_index]  # Take the input rows used for training in this fold.
+            X_validation = X_train.iloc[validation_index]  # Take the input rows held out for validation in this fold.
+            y_train_fold = y_train.iloc[train_index]  # Take the true classes matching the training rows of this fold.
+            y_validation = y_train.iloc[validation_index]  # Take the true classes matching the validation rows of this fold.
+
+            scaler = StandardScaler()  # Create a scaler that will learn a mean and standard deviation for each input.
+            X_train_scaled = scaler.fit_transform(X_train_fold)  # Learn scaling from the four training folds and scale those rows.
+            X_validation_scaled = scaler.transform(X_validation)  # Scale validation rows using only the values learned from the training folds.
+            _, _, predictions = train_som_rbf(  # Train a fresh model on these training folds and get predictions for the validation fold.
+                X_train_scaled, X_validation_scaled, y_train_fold,  # Train on scaled fold-training inputs and predict scaled validation inputs.
+                map_size=params['map_size'], gamma=params['gamma'], C=params['C'],  # Use the selected SOM grid size, RBF gamma, and SVM C.
+            )  # Finish this function call.
+
+            scores.append(f1_score(  # Calculate and store macro-F1 for this validation fold.
+                y_validation, predictions, average='macro', zero_division=0,  # Compare validation labels and predictions; average class F1-scores equally and use 0 if undefined.
+            ))  # Finish the metric calculation and add its result to the score list.
+
+        score = np.mean(scores)  # Average the five fold scores to judge this parameter combination.
+        std = np.std(scores)  # Measure how much the scores differ between folds; smaller means more consistent.
+        print(f'SOM + RBF: {params}, CV macro-F1={score:.4f}, std={std:.4f}')  # Print the tested SOM + RBF settings, mean CV score, and fold variation.
+        if score > best_score:  # Keep this combination if its mean validation macro-F1 is higher than the best so far.
+            best_score = score  # Remember the new best mean validation score.
+            best_params = params  # Remember the parameter combination that produced this score.
+
+    print(f'BEST SOM + RBF: {best_params}, CV macro-F1={best_score:.4f}')  # Print the SOM + RBF settings with the highest mean validation macro-F1.
+    return best_params, best_score  # Return the chosen settings and CV score; final training happens in preprocessing.
