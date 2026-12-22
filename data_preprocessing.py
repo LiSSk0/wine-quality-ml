@@ -151,20 +151,35 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
 
     # FFNN
     model = create_ffnn([X_train_scaled.shape[1]], len(np.unique(y_train)))  # Build an FFNN with one input per feature and one output per class.
-    model.fit(X_train_scaled, y_train, epochs=500, verbose=0)  # Train the FFNN for 500 passes through the training data; hide the progress output.
+    # One epoch is one full pass through the training data, usually in smaller batches.
+    # 500 means repeat this 500 times. This is the initial baseline choice, not a proven best number.
+    # More epochs take longer and may cause overfitting. verbose=0 hides training progress.
+    model.fit(X_train_scaled, y_train, epochs=500, verbose=0)
     predictions = model.predict(X_test_scaled, verbose=0).argmax(axis=1)  # Get class probabilities and choose the class with the highest probability for each test row.
     record_result('FFNN', 'baseline', y_test, predictions, results, reports,  # Calculate test metrics, add report and summary rows to the lists, and save the matrix for this model.
-                  parameters={'epochs': 500, 'learning_rate': 0.001})  # Record the initial FFNN training settings with its results.
+                  # epochs=500 means 500 full passes through all training rows; weights are updated during each pass.
+                  # learning_rate=0.001 controls the size of weight updates. It is not an accuracy target or a fixed 0.1% change.
+                  # These are initial baseline settings, not settings selected as best by cross-validation.
+                  # This line only records the settings in the results; fit() and create_ffnn() above actually use them.
+                  parameters={'epochs': 500, 'learning_rate': 0.001})
 
     # RBF network: centers are selected using training data only
     _, predictions = train_rbf_network(X_train_scaled, X_test_scaled, y_train)  # Train the RBF network and get test predictions; _ ignores the returned classifier.
     record_result('RBF network', 'baseline', y_test, predictions, results, reports,  # Calculate test metrics, add report and summary rows to the lists, and save the matrix for this model.
-                  parameters={'n_centers': 3, 'gamma': 0.2, 'C': 1})  # Record the initial number of RBF centres, width setting gamma, and SVM setting C.
+                  # n_centers=3 means represent the training data using 3 learned reference points.
+                  # gamma=0.2 controls how fast similarity decreases with distance; larger gamma means a narrower influence.
+                  # C=1 sets the SVM penalty for training errors; a larger C pushes harder to avoid those errors.
+                  # These are initial baseline settings recorded here, not settings chosen by CV.
+                  parameters={'n_centers': 3, 'gamma': 0.2, 'C': 1})
 
     # SOM + RBF
     _, _, predictions = train_som_rbf(X_train_scaled, X_test_scaled, y_train)  # Train SOM + RBF and get test predictions; ignore the returned SOM and classifier.
     record_result('SOM + RBF', 'baseline', y_test, predictions, results, reports,  # Calculate test metrics, add report and summary rows to the lists, and save the matrix for this model.
-                  parameters={'map_size': (5, 5), 'gamma': 0.1, 'C': 1})  # Record the initial SOM grid size, RBF gamma, and SVM C.
+                  # map_size=(5, 5) means a SOM grid with 5 rows and 5 columns: 25 learned reference points.
+                  # gamma=0.1 controls how fast similarity to each point decreases with distance.
+                  # C=1 is the SVM error-penalty setting; larger C gives training mistakes more weight.
+                  # These are initial baseline settings; this line only records them in the results.
+                  parameters={'map_size': (5, 5), 'gamma': 0.1, 'C': 1})
 
     # tune on train first. evaluate on test only after the best parameters are chosen
     print()  # Print a blank line to separate console sections.
@@ -173,7 +188,12 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
     # Logistic Regression
     model, params, score = tune_classifier(  # Try parameter combinations and get the refitted best model, settings, and mean CV score.
         'Logistic Regression', LogisticRegression(random_state=42),  # Pass the model name and an untrained starting classifier to the parameter search.
-        {'C': [0.1, 1, 10], 'class_weight': [None, 'balanced']},  # Try different regularization strengths and optional weights for imbalanced classes.
+        # C controls the strength of the penalty on large model weights: smaller C means stronger regularization.
+        # For SVM, larger C also means training errors are penalized more strongly.
+        # Try 0.1, 1, and 10 to compare stronger, standard, and weaker regularization.
+        # class_weight=None treats samples equally; balanced gives samples from rarer classes more weight.
+        # These are candidate settings, not already optimal values; CV chooses among their 6 combinations.
+        {'C': [0.1, 1, 10], 'class_weight': [None, 'balanced']},
         X_train, y_train,  # Pass training inputs and answers only; the fixed test set is not used for tuning.
     )  # Finish this function call.
     predictions = model.predict(X_test)  # Predict one class code for each test row, in the same row order as X_test.
@@ -182,7 +202,11 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
     # Perceptron
     model, params, score = tune_classifier(  # Try parameter combinations and get the refitted best model, settings, and mean CV score.
         'Perceptron', Perceptron(random_state=42),  # Pass the model name and an untrained starting classifier to the parameter search.
-        {'eta0': [0.01, 0.1, 1], 'penalty': [None, 'l2']},  # Try different learning rates and no penalty or an L2 weight penalty.
+        # eta0 is the Perceptron learning rate: it controls how much weights change when correcting mistakes.
+        # Try small, medium, and larger update scales: 0.01, 0.1, and 1.
+        # penalty=None adds no weight penalty; l2 discourages large weights to help limit overfitting.
+        # CV compares all 6 combinations; these numbers are candidates rather than proven best values.
+        {'eta0': [0.01, 0.1, 1], 'penalty': [None, 'l2']},
         X_train, y_train,  # Pass training inputs and answers only; the fixed test set is not used for tuning.
     )  # Finish this function call.
     predictions = model.predict(X_test)  # Predict one class code for each test row, in the same row order as X_test.
@@ -191,7 +215,12 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
     # MLP
     model, params, score = tune_classifier(  # Try parameter combinations and get the refitted best model, settings, and mean CV score.
         'MLP', MLPClassifier(random_state=42),  # Pass the model name and an untrained starting classifier to the parameter search.
-        {'hidden_layer_sizes': [(30,), (50,), (100,)], 'alpha': [0.0001, 0.01], 'max_iter': [1000]},  # Try one hidden layer with 30, 50, or 100 neurons and two penalty strengths; allow 1000 iterations.
+        # hidden_layer_sizes=(30,) means one hidden layer with 30 neurons; also try 50 and 100 neurons.
+        # Neurons learn useful patterns; more neurons increase model capacity and training work.
+        # alpha controls the L2 penalty on large weights; 0.01 is stronger than 0.0001.
+        # max_iter=1000 allows up to 1000 training iterations, giving more time than the baseline limit of 200.
+        # This is a limit, not a guarantee of convergence; training can stop earlier. CV compares the 6 combinations.
+        {'hidden_layer_sizes': [(30,), (50,), (100,)], 'alpha': [0.0001, 0.01], 'max_iter': [1000]},
         X_train, y_train,  # Pass training inputs and answers only; the fixed test set is not used for tuning.
     )  # Finish this function call.
     predictions = model.predict(X_test)  # Predict one class code for each test row, in the same row order as X_test.
@@ -200,7 +229,11 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
     # Linear SGD
     model, params, score = tune_classifier(  # Try parameter combinations and get the refitted best model, settings, and mean CV score.
         'Linear SGD', SGDClassifier(random_state=42),  # Pass the model name and an untrained starting classifier to the parameter search.
-        {'loss': ['hinge', 'log_loss'], 'alpha': [0.0001, 0.001, 0.01]},  # Try two training loss functions and three regularization strengths.
+        # loss defines how a wrong prediction is penalized during training.
+        # hinge trains an SVM-style linear classifier; log_loss trains a logistic-regression-style classifier.
+        # alpha controls the weight penalty; larger alpha discourages large weights more strongly.
+        # Try 3 penalty strengths with both loss choices; CV compares all 6 combinations.
+        {'loss': ['hinge', 'log_loss'], 'alpha': [0.0001, 0.001, 0.01]},
         X_train, y_train,  # Pass training inputs and answers only; the fixed test set is not used for tuning.
     )  # Finish this function call.
     predictions = model.predict(X_test)  # Predict one class code for each test row, in the same row order as X_test.
@@ -209,7 +242,12 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
     # Linear SVM
     model, params, score = tune_classifier(  # Try parameter combinations and get the refitted best model, settings, and mean CV score.
         'Linear SVM', svm.SVC(kernel='linear', random_state=42),  # Pass the model name and an untrained starting classifier to the parameter search.
-        {'C': [0.1, 1, 10], 'class_weight': [None, 'balanced']},  # Try different regularization strengths and optional weights for imbalanced classes.
+        # C controls the strength of the penalty on large model weights: smaller C means stronger regularization.
+        # For SVM, larger C also means training errors are penalized more strongly.
+        # Try 0.1, 1, and 10 to compare stronger, standard, and weaker regularization.
+        # class_weight=None treats samples equally; balanced gives samples from rarer classes more weight.
+        # These are candidate settings, not already optimal values; CV chooses among their 6 combinations.
+        {'C': [0.1, 1, 10], 'class_weight': [None, 'balanced']},
         X_train, y_train,  # Pass training inputs and answers only; the fixed test set is not used for tuning.
     )  # Finish this function call.
     predictions = model.predict(X_test)  # Predict one class code for each test row, in the same row order as X_test.
@@ -218,7 +256,12 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
     # RBF SVM
     model, params, score = tune_classifier(  # Try parameter combinations and get the refitted best model, settings, and mean CV score.
         'RBF SVM', svm.SVC(random_state=42),  # Pass the model name and an untrained starting classifier to the parameter search.
-        {'C': [0.1, 1, 10], 'gamma': ['scale', 0.01, 0.1], 'class_weight': [None, 'balanced']},  # Try C, RBF influence settings gamma, and optional class balancing.
+        # C is the SVM training-error penalty: larger C pushes harder to avoid training mistakes.
+        # gamma controls how quickly RBF similarity falls with distance; larger gamma means more local influence.
+        # scale calculates gamma from the input feature count and variance; 0.01 and 0.1 are explicit alternatives.
+        # class_weight=None treats samples equally; balanced gives rarer classes more weight.
+        # These manually listed candidates make 18 combinations; CV selects the best mean validation macro-F1.
+        {'C': [0.1, 1, 10], 'gamma': ['scale', 0.01, 0.1], 'class_weight': [None, 'balanced']},
         X_train, y_train,  # Pass training inputs and answers only; the fixed test set is not used for tuning.
     )  # Finish this function call.
     predictions = model.predict(X_test)  # Predict one class code for each test row, in the same row order as X_test.
@@ -227,7 +270,11 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
     # KNN
     model, params, score = tune_classifier(  # Try parameter combinations and get the refitted best model, settings, and mean CV score.
         'KNN', KNeighborsClassifier(),  # Pass the model name and an untrained starting classifier to the parameter search.
-        {'n_neighbors': [3, 5, 10, 15], 'weights': ['uniform', 'distance']},  # Try 3, 5, 10, or 15 neighbours with equal votes or stronger votes for closer neighbours.
+        # n_neighbors is how many nearby training wines vote on a new wine: try 3, 5, 10, and 15.
+        # Fewer neighbours can follow small local patterns; more neighbours give a smoother vote.
+        # uniform gives every neighbour one equal vote; distance gives closer neighbours more influence.
+        # CV compares these 8 combinations; it decides which works best on validation folds.
+        {'n_neighbors': [3, 5, 10, 15], 'weights': ['uniform', 'distance']},
         X_train, y_train,  # Pass training inputs and answers only; the fixed test set is not used for tuning.
     )  # Finish this function call.
     predictions = model.predict(X_test)  # Predict one class code for each test row, in the same row order as X_test.
@@ -236,7 +283,11 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
     # Decision Tree
     model, params, score = tune_classifier(  # Try parameter combinations and get the refitted best model, settings, and mean CV score.
         'Decision Tree', tree.DecisionTreeClassifier(random_state=42),  # Pass the model name and an untrained starting classifier to the parameter search.
-        {'criterion': ['gini', 'entropy'], 'max_depth': [None, 4, 8], 'min_samples_leaf': [1, 5]},  # Try two split measures, different tree depth limits, and minimum leaf sizes.
+        # criterion chooses how to judge a split: gini and entropy both favour purer class groups.
+        # max_depth limits the number of tree split levels; None means no explicit depth limit, while 4 and 8 limit growth.
+        # min_samples_leaf is the smallest allowed number of training wines in an end node: try 1 or 5.
+        # Shallower trees and larger leaves can reduce overfitting. CV compares all 12 candidate combinations.
+        {'criterion': ['gini', 'entropy'], 'max_depth': [None, 4, 8], 'min_samples_leaf': [1, 5]},
         X_train, y_train, scale=False,  # Use training data only and skip scaling because tree models do not require it.
     )  # Finish this function call.
     predictions = model.predict(X_test)  # Predict one class code for each test row, in the same row order as X_test.
@@ -245,7 +296,12 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
     # Random Forest
     model, params, score = tune_classifier(  # Try parameter combinations and get the refitted best model, settings, and mean CV score.
         'Random Forest', RandomForestClassifier(random_state=42),  # Pass the model name and an untrained starting classifier to the parameter search.
-        {'n_estimators': [100, 200], 'max_depth': [None, 6], 'min_samples_leaf': [1, 3]},  # Try 100 or 200 trees, unrestricted or limited depth, and two minimum leaf sizes.
+        # n_estimators is the number of trees voting in the forest: compare 100 and 200 trees.
+        # More trees require more training work; they do not guarantee a better test result.
+        # max_depth=None has no explicit depth cap; 6 allows at most 6 split levels.
+        # min_samples_leaf=1 or 3 sets the minimum wines per end node; larger leaves can limit overfitting.
+        # CV compares the 8 combinations of these manually listed settings.
+        {'n_estimators': [100, 200], 'max_depth': [None, 6], 'min_samples_leaf': [1, 3]},
         X_train, y_train, scale=False,  # Use training data only and skip scaling because tree models do not require it.
     )  # Finish this function call.
     predictions = model.predict(X_test)  # Predict one class code for each test row, in the same row order as X_test.
@@ -271,9 +327,12 @@ def preprocessing(df: pd.DataFrame):  # Prepare the data, run every baseline and
     params, score = tune_ffnn(X_train, y_train)  # Choose the FFNN learning rate and number of epochs using training-data CV.
     tf_model = create_ffnn(  # Build a fresh FFNN for the final fit using the chosen settings.
         [X_train_scaled.shape[1]], len(np.unique(y_train)),  # Use the number of input features and the number of different target classes.
-        learning_rate=params['learning_rate'],  # Use the learning rate selected by cross-validation.
+        # Use the weight-update size selected by the highest mean CV macro-F1, rather than the initial 0.001 automatically.
+        learning_rate=params['learning_rate'],
     )  # Finish this function call.
-    tf_model.fit(X_train_scaled, y_train, epochs=params['epochs'], verbose=0)  # Train on all training rows for the selected number of epochs; hide progress output.
+    # Use the epoch count selected by CV: each epoch is one full pass through all training rows.
+    # Refit on the whole training set, not just four folds. verbose=0 hides progress messages.
+    tf_model.fit(X_train_scaled, y_train, epochs=params['epochs'], verbose=0)
     predictions = tf_model.predict(X_test_scaled, verbose=0).argmax(axis=1)  # Choose the most probable class for each test wine.
     record_result('FFNN', 'tuned', y_test, predictions, results, reports, params, score)  # Calculate test metrics, add report and summary rows to the lists, and save the matrix for this model.
 

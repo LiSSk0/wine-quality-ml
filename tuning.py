@@ -56,7 +56,11 @@ def tune_classifier(name, classifier, parameters, X_train, y_train, scale=True):
 
 
 def tune_ffnn(X_train, y_train):  # Select the FFNN learning rate and epoch count using training-data cross-validation.
-    parameters = {'learning_rate': [0.001, 0.005], 'epochs': [100, 200]}  # Try two learning rates and two numbers of full passes through the training data.
+    # learning_rate controls weight-update size; test the starting value 0.001 and the larger value 0.005.
+    # epochs is the number of full passes through training rows; test 100 and 200 passes.
+    # These are manually listed candidates: 2 rates x 2 epoch counts = 4 combinations.
+    # Five-fold CV chooses the highest mean macro-F1 among these four; 500 baseline epochs are not in this grid.
+    parameters = {'learning_rate': [0.001, 0.005], 'epochs': [100, 200]}
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)  # Make five repeatable folds with similar class proportions; each fold is validation once.
     best_score = -1  # Start below every possible F1-score so the first tested combination can become best.
     best_params = None  # No winning settings have been selected yet.
@@ -75,9 +79,12 @@ def tune_ffnn(X_train, y_train):  # Select the FFNN learning rate and epoch coun
             tf.keras.backend.clear_session()  # Clear the previous Keras model state before building another network.
             model = create_ffnn(  # Build a fresh FFNN for this parameter combination and fold.
                 [X_train_scaled.shape[1]], len(np.unique(y_train_fold)),  # Set the input feature count and the number of classes in the fold training labels.
-                learning_rate=params['learning_rate'],  # Use the learning rate selected by cross-validation.
+                # Read the weight-update size from the current parameter combination.
+                learning_rate=params['learning_rate'],
             )  # Finish this function call.
-            model.fit(X_train_scaled, y_train_fold, epochs=params['epochs'], verbose=0)  # Train on these four folds for the tested epoch count; hide training progress.
+            # Repeat the fold training data 100 or 200 times, according to the current candidate.
+            # Each full pass is one epoch; verbose=0 hides the progress messages.
+            model.fit(X_train_scaled, y_train_fold, epochs=params['epochs'], verbose=0)
             predictions = model.predict(X_validation_scaled, verbose=0).argmax(axis=1)  # Choose the most probable class for each validation row.
 
             scores.append(f1_score(  # Calculate and store macro-F1 for this validation fold.
@@ -96,7 +103,12 @@ def tune_ffnn(X_train, y_train):  # Select the FFNN learning rate and epoch coun
 
 
 def tune_rbf_network(X_train, y_train):  # Choose RBF centre count, gamma, and SVM C using five-fold CV on training data.
-    parameters = {'n_centers': [3, 10, 25], 'gamma': [0.1, 0.2], 'C': [1, 10]}  # Try three centre counts, two RBF influence settings, and two SVM error penalties.
+    # n_centers is the number of learned reference points used to describe each wine by similarities.
+    # Compare the initial 3 centres with larger representations using 10 or 25 centres.
+    # gamma controls how quickly similarity falls with distance; 0.2 is more local than 0.1.
+    # C controls the SVM penalty for training mistakes; 10 penalizes them more than 1.
+    # These are manually chosen candidates; CV compares 12 combinations and selects by mean macro-F1.
+    parameters = {'n_centers': [3, 10, 25], 'gamma': [0.1, 0.2], 'C': [1, 10]}
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)  # Make five repeatable folds with similar class proportions; each fold is validation once.
     best_score = -1  # Start below every possible F1-score so the first tested combination can become best.
     best_params = None  # No winning settings have been selected yet.
@@ -133,7 +145,11 @@ def tune_rbf_network(X_train, y_train):  # Choose RBF centre count, gamma, and S
 
 
 def tune_som_rbf(X_train, y_train):  # Choose SOM grid size, RBF gamma, and SVM C using training-data CV.
-    parameters = {'map_size': [(3, 3), (5, 5)], 'gamma': [0.1, 0.2], 'C': [1, 10]}  # Try SOM grids of 9 or 25 centres, two gamma values, and two SVM error penalties.
+    # map_size is the SOM grid shape: (3, 3) learns 9 reference points; (5, 5) learns 25.
+    # gamma controls the width of RBF influence: the larger 0.2 value makes it narrower than 0.1.
+    # C controls the SVM training-error penalty; compare 1 with the stronger penalty 10.
+    # CV compares all 8 manually listed combinations; no candidate is assumed to be best in advance.
+    parameters = {'map_size': [(3, 3), (5, 5)], 'gamma': [0.1, 0.2], 'C': [1, 10]}
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)  # Make five repeatable folds with similar class proportions; each fold is validation once.
     best_score = -1  # Start below every possible F1-score so the first tested combination can become best.
     best_params = None  # No winning settings have been selected yet.
